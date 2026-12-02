@@ -1,0 +1,56 @@
+{
+  "settings": {
+    "index": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s",
+      "sort.field": ["created_at", "id"],
+      "sort.order": ["desc", "desc"]
+    }
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "id": {
+        "type": "keyword"
+      },
+      "author_id": {
+        "type": "keyword"
+      },
+      "author_name": {
+        "type": "keyword"
+      },
+      "created_at": {
+        "type": "date"
+      },
+      "title": {
+        "type": "text",
+        "analyzer": "standard",
+        "fields": {
+          "en": {
+            "type": "text",
+            "analyzer": "english"
+          },
+          "id": {
+            "type": "text",
+            "analyzer": "indonesian"
+          }
+        }
+      },
+      "body": {
+        "type": "text",
+        "analyzer": "standard",
+        "fields": {
+          "en": {
+            "type": "text",
+            "analyzer": "english"
+          },
+          "id": {
+            "type": "text",
+            "analyzer": "indonesian"
+          }
+        }
+      }
+    }
+  }
+}
