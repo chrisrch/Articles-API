@@ -44,6 +44,15 @@ type SearchParams struct {
 	Profile  bool
 }
 
+// Executes a search request against the configured OpenSearch index.
+//
+// It supports full-text queries, author filters, cursor-based pagination,
+// and optional query profiling.
+//
+// If Limit is less than or equal to zero, it defaults to 20.
+// Limits greater than 1000 are capped at 1000.
+//
+// The response is decoded into out.
 func (c *Client) Search(ctx context.Context, p SearchParams, out any) error {
 	limit := p.Limit
 	if limit <= 0 {
@@ -103,6 +112,13 @@ func (c *Client) Search(ctx context.Context, p SearchParams, out any) error {
 	return c.do(ctx, http.MethodPost, "/"+c.index+"/_search", body, out)
 }
 
+// Sends an HTTP request to the configured OpenSearch server.
+//
+// If body is not nil, it is JSON-encoded and included in the request.
+// If out is not nil, the successful response body is decoded into out.
+//
+// Returns an error if the request fails, OpenSearch returns an HTTP error,
+// or the response cannot be decoded.
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
 	var rdr io.Reader
 	if body != nil {
@@ -146,6 +162,10 @@ func truncate(b []byte, n int) string {
 	return string(b[:n]) + "..."
 }
 
+// Creates the configured index if it does not exist.
+//
+// If recreate is true and the index already exists, it is deleted and recreated.
+// This operation removes all existing documents in that index.
 func (c *Client) EnsureIndex(ctx context.Context, recreate bool) error {
 	err := c.do(ctx, http.MethodHead, "/"+c.index, nil, nil)
 	if err == nil {
@@ -190,6 +210,13 @@ func multiLangText() map[string]any {
 	}
 }
 
+// Indexes multiple articles into the configured OpenSearch index
+// using the Bulk API.
+//
+// Each article's ID is used as its OpenSearch document ID.
+// Existing documents with the same ID are replaced.
+//
+// Returns an error if the request fails or any individual indexing operation fails.
 func (c *Client) BulkIndex(ctx context.Context, docs []model.Article) error {
 	if len(docs) == 0 {
 		return nil
