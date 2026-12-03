@@ -1,11 +1,12 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
+SWAG ?= $(shell go env GOPATH)/bin/swag
 
 DATABASE_URL ?= postgres://kumparan:kumparan@localhost:5432/kumparan?sslmode=disable
 OPENSEARCH_URL ?= http://localhost:9200
 INDEX ?= articles
 
-.PHONY: up down migrate index seed run-api test
+.PHONY: up down migrate index seed run-api test swagger
 
 up:
 	$(COMPOSE) up -d
@@ -26,10 +27,20 @@ index:
 		--data-binary @scripts/opensearch_index.json
 
 seed:
-	go run ./cmd/seeder -authors=50 -articles=100000 -skew=0.30 -batch=5000
+	go run ./cmd/seeder -dsn "$(DATABASE_URL)" -os "$(OPENSEARCH_URL)" -index "$(INDEX)" -articles 1000000
+
+reset-db:
+	psql "$(DATABASE_URL)" -v ON_ERROR_STOP=1 \
+		-c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
 
 run-api:
 	go run ./cmd/api
+
+swagger:
+	$(SWAG) init -g cmd/api/main.go -o docs --parseDependency --parseInternal
+
+bench:
+	go run ./cmd/bench -dsn "$(DATABASE_URL)" -os "$(OPENSEARCH_URL)" -index "$(INDEX)" -out docs/explain
 
 test:
 	go test ./...

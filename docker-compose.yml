@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: kumparan
       POSTGRES_DB: kumparan
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     command:
       - postgres
       - -c
@@ -45,8 +45,8 @@ services:
         soft: -1
         hard: -1
     ports:
-      - "9200:9200"
-      - "9600:9600"
+      - "127.0.0.1:9200:9200"
+      - "127.0.0.1:9600:9600"
     volumes:
       - osdata:/usr/share/opensearch/data
     healthcheck:
@@ -60,7 +60,7 @@ services:
     image: redis:7-alpine
     container_name: kumparan-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     volumes:
       - redisdata:/data

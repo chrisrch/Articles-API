@@ -10,108 +10,84 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gadzz/kumparan-tugas2/internal/cache"
+	"github.com/gadzz/kumparan-tugas2/internal/config"
+	"github.com/gadzz/kumparan-tugas2/internal/handler"
+	"github.com/gadzz/kumparan-tugas2/internal/postgres"
+	"github.com/gadzz/kumparan-tugas2/internal/search"
+	"github.com/gadzz/kumparan-tugas2/internal/service"
+	"github.com/gadzz/kumparan-tugas2/internal/worker"
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/opensearch-project/opensearch-go/v2"
-	"github.com/redis/go-redis/v9"
-	"golang.org/x/sync/errgroup"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
+
+	_ "github.com/gadzz/kumparan-tugas2/docs"
 )
 
-// Config holds runtime configuration, sourced from environment variables.
-type Config struct {
-	Addr            string
-	DatabaseURL     string
-	OpenSearchURL   string
-	OpenSearchIndex string
-	RedisURL        string
-}
-
-// LoadConfig reads configuration from the environment.
-//
-// TODO: add validation and sensible defaults.
-func LoadConfig() Config {
-	return Config{
-		Addr:            envOr("ADDR", ":8080"),
-		DatabaseURL:     envOr("DATABASE_URL", "postgres://kumparan:kumparan@localhost:5432/kumparan?sslmode=disable"),
-		OpenSearchURL:   envOr("OPENSEARCH_URL", "http://localhost:9200"),
-		OpenSearchIndex: envOr("OPENSEARCH_INDEX", "articles"),
-		RedisURL:        envOr("REDIS_URL", "redis://localhost:6379/0"),
-	}
-}
-
-func envOr(key, fallback string) string {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
-		return v
-	}
-	return fallback
-}
-
+// @title						Kumparan Article API
+// @version					1.0
+// @description				Article API backed by Postgres (source of truth), OpenSearch (full-text search), and Redis (short-lived cache). Pagination is keyset-based via opaque cursors.
+// @BasePath					/
+// @schemes					http
+// @accept						json
+// @produce					json
 func main() {
-	cfg := LoadConfig()
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	slog.SetDefault(logger)
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	cfg := config.Load()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// --- Postgres ---
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	pg, err := postgres.New(ctx, cfg.DatabaseURL, cfg.MaxConns)
 	if err != nil {
-		logger.Error("connect postgres", "err", err)
+		log.Error("postgres", "err", err)
 		os.Exit(1)
 	}
-	defer pool.Close()
+	defer pg.Close()
 
-	// --- OpenSearch ---
-	// TODO: configure client transport (timeouts, retries, auth).
-	osClient, err := opensearch.NewClient(opensearch.Config{
-		Addresses: []string{cfg.OpenSearchURL},
-	})
-	if err != nil {
-		logger.Error("connect opensearch", "err", err)
-		os.Exit(1)
+	es := search.New(cfg.OpenSearchURL, cfg.OpenSearchIdx)
+	if err := es.EnsureIndex(ctx, false); err != nil {
+		log.Warn("opensearch index ensure failed; search may be unavailable", "err", err)
 	}
 
-	// --- Redis ---
-	// TODO: parse REDIS_URL into redis.Options.
-	rdb := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-	defer rdb.Close()
+	rc := cache.New(cfg.RedisAddr, cfg.CacheTTL)
+	if err := rc.Ping(ctx); err != nil {
+		log.Warn("redis ping failed; caching degraded", "err", err)
+	}
 
-	// TODO: wire repository -> service -> handler, start outbox worker.
-	_ = osClient
-	_ = rdb
+	svc := service.NewArticleService(pg, es, rc)
+	h := handler.NewHandler(svc)
 
-	// TODO: replace with handler.NewRouter(articleService).
-	router := gin.New()
-	router.Use(gin.Recovery())
+	w := worker.NewOutboxWorker(pg, es, log)
+	go w.Run(ctx)
+
+	r := gin.New()
+	r.Use(gin.Recovery())
+	h.Register(r)
+
+	// Swagger UI is served at /swagger/index.html.
+	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           router,
+		Addr:              cfg.HTTPAddr,
+		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
-	g, gctx := errgroup.WithContext(ctx)
-
-	g.Go(func() error {
+	go func() {
+		log.Info("api listening", "addr", cfg.HTTPAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return err
+			log.Error("http server", "err", err)
+			stop()
 		}
-		return nil
-	})
+	}()
 
-	// TODO: g.Go(func() error { return outboxWorker.Run(gctx) })
-
-	g.Go(func() error {
-		<-gctx.Done()
-		logger.Info("shutting down")
-
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		return srv.Shutdown(shutdownCtx)
-	})
-
-	if err := g.Wait(); err != nil && !errors.Is(err, context.Canceled) {
-		logger.Error("server exited", "err", err)
-	}
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	log.Info("shutdown complete")
 }
