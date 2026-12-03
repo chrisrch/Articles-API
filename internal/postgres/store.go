@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gadzz/kumparan-tugas2/internal/cursor"
@@ -291,4 +292,86 @@ JOIN authors au ON au.id = a.author_id
 ORDER BY a.created_at DESC, a.id DESC
 LIMIT $2`
 	return sql, []any{ids, limit, c.Time(), c.ID}
+}
+
+func (s *Store) ClaimOutbox(ctx context.Context, batch int, lease time.Duration) ([]OutboxRow, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx,
+		`SELECT id, article_id, payload, attempts
+		 FROM article_outbox
+		 WHERE processed_at IS NULL AND available_at <= now()
+		 ORDER BY id
+		 LIMIT $1
+		 FOR UPDATE SKIP LOCKED`, batch)
+	if err != nil {
+		return nil, err
+	}
+	var out []OutboxRow
+	var ids []int64
+	for rows.Next() {
+		var r OutboxRow
+		var raw []byte
+		if err := rows.Scan(&r.ID, &r.ArticleID, &raw, &r.Attempts); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		r.Payload = raw
+		out = append(out, r)
+		ids = append(ids, r.ID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE article_outbox SET attempts = attempts + 1, available_at = now() + $2::interval
+		 WHERE id = ANY($1)`, ids, lease.String()); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AckOutbox deletes delivered rows. Table would otherwise grow unbounded at
+// ~200k rows/day.
+func (s *Store) AckOutbox(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `DELETE FROM article_outbox WHERE id = ANY($1)`, ids)
+	return err
+}
+
+func (s *Store) FailOutbox(ctx context.Context, id int64, attempt int, msg string) error {
+	if attempt >= 10 {
+		_, err := s.pool.Exec(ctx,
+			`UPDATE article_outbox SET processed_at = now(), last_error = $2 WHERE id = $1`,
+			id, strings.TrimSpace(msg))
+		return err
+	}
+	backoff := time.Duration(1<<uint(attempt)) * time.Second
+	if backoff > 5*time.Minute {
+		backoff = 5 * time.Minute
+	}
+	_, err := s.pool.Exec(ctx,
+		`UPDATE article_outbox SET available_at = now() + $2::interval, last_error = $3 WHERE id = $1`,
+		id, backoff.String(), strings.TrimSpace(msg))
+	return err
+}
+
+type OutboxRow struct {
+	ID        int64
+	ArticleID string
+	Payload   []byte
+	Attempts  int
 }
