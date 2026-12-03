@@ -1,0 +1,36 @@
+Limit  (cost=278.76..278.81 rows=21 width=168) (actual time=8.966..8.972 rows=21 loops=1)
+  Buffers: shared hit=35 read=63
+  InitPlan 1 (returns $0)
+    ->  Aggregate  (cost=2.78..2.79 rows=1 width=32) (actual time=0.025..0.026 rows=1 loops=1)
+          Buffers: shared hit=4
+          ->  Index Only Scan using idx_authors_name on authors  (cost=0.42..2.76 rows=8 width=14) (actual time=0.015..0.016 rows=8 loops=1)
+                Index Cond: (name = 'Redaski 06352'::text)
+                Heap Fetches: 0
+                Buffers: shared hit=4
+  ->  Sort  (cost=275.97..276.49 rows=210 width=168) (actual time=8.965..8.968 rows=21 loops=1)
+        Sort Key: ar.created_at DESC, ar.id DESC
+        Sort Method: quicksort  Memory: 34kB
+        Buffers: shared hit=35 read=63
+        ->  Nested Loop  (cost=0.86..270.31 rows=210 width=168) (actual time=1.137..8.940 rows=38 loops=1)
+              Buffers: shared hit=35 read=63
+              ->  Nested Loop  (cost=0.43..207.30 rows=210 width=154) (actual time=0.749..7.677 rows=38 loops=1)
+                    Buffers: shared hit=12 read=54
+                    ->  Function Scan on unnest aid  (cost=0.00..0.10 rows=10 width=32) (actual time=0.031..0.033 rows=8 loops=1)
+                          Buffers: shared hit=4
+                    ->  Limit  (cost=0.42..20.51 rows=21 width=154) (actual time=0.408..0.954 rows=5 loops=8)
+                          Buffers: shared hit=8 read=54
+                          ->  Index Scan using idx_articles_author_created_at_id on articles ar  (cost=0.42..20.51 rows=21 width=154) (actual time=0.408..0.953 rows=5 loops=8)
+                                Index Cond: (author_id = aid.aid)
+                                Buffers: shared hit=8 read=54
+              ->  Memoize  (cost=0.43..2.65 rows=1 width=28) (actual time=0.033..0.033 rows=1 loops=38)
+                    Cache Key: ar.author_id
+                    Cache Mode: logical
+                    Hits: 30  Misses: 8  Evictions: 0  Overflows: 0  Memory Usage: 2kB
+                    Buffers: shared hit=23 read=9
+                    ->  Index Scan using authors_pkey on authors au  (cost=0.42..2.64 rows=1 width=28) (actual time=0.153..0.153 rows=1 loops=8)
+                          Index Cond: (id = ar.author_id)
+                          Buffers: shared hit=23 read=9
+Planning:
+  Buffers: shared hit=28 read=1
+Planning Time: 0.272 ms
+Execution Time: 9.006 ms

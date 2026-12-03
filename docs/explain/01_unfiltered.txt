@@ -1,0 +1,18 @@
+Limit  (cost=0.85..2.82 rows=21 width=168) (actual time=0.022..0.036 rows=21 loops=1)
+  Buffers: shared hit=13
+  ->  Nested Loop  (cost=0.85..93625.23 rows=1000000 width=168) (actual time=0.021..0.035 rows=21 loops=1)
+        Buffers: shared hit=13
+        ->  Index Scan using idx_articles_created_at_id on articles ar  (cost=0.42..47370.90 rows=1000000 width=154) (actual time=0.010..0.012 rows=21 loops=1)
+              Buffers: shared hit=5
+        ->  Memoize  (cost=0.43..0.45 rows=1 width=28) (actual time=0.001..0.001 rows=1 loops=21)
+              Cache Key: ar.author_id
+              Cache Mode: logical
+              Hits: 19  Misses: 2  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+              Buffers: shared hit=8
+              ->  Index Scan using authors_pkey on authors au  (cost=0.42..0.44 rows=1 width=28) (actual time=0.006..0.006 rows=1 loops=2)
+                    Index Cond: (id = ar.author_id)
+                    Buffers: shared hit=8
+Planning:
+  Buffers: shared hit=172
+Planning Time: 0.316 ms
+Execution Time: 0.474 ms

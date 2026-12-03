@@ -1,0 +1,23 @@
+Limit  (cost=76.58..76.63 rows=21 width=168) (actual time=0.621..0.624 rows=21 loops=1)
+  Buffers: shared hit=92 read=2
+  ->  Sort  (cost=76.58..76.63 rows=21 width=168) (actual time=0.621..0.622 rows=21 loops=1)
+        Sort Key: ar.created_at DESC, ar.id DESC
+        Sort Method: quicksort  Memory: 30kB
+        Buffers: shared hit=92 read=2
+        ->  Nested Loop  (cost=0.85..76.12 rows=21 width=168) (actual time=0.533..0.591 rows=21 loops=1)
+              Buffers: shared hit=86 read=2
+              ->  Nested Loop  (cost=0.43..20.73 rows=21 width=154) (actual time=0.505..0.512 rows=21 loops=1)
+                    Buffers: shared hit=2 read=2
+                    ->  Function Scan on unnest aid  (cost=0.00..0.01 rows=1 width=32) (actual time=0.003..0.003 rows=1 loops=1)
+                    ->  Limit  (cost=0.42..20.51 rows=21 width=154) (actual time=0.500..0.504 rows=21 loops=1)
+                          Buffers: shared hit=2 read=2
+                          ->  Index Scan using idx_articles_author_created_at_id on articles ar  (cost=0.42..20.51 rows=21 width=154) (actual time=0.500..0.502 rows=21 loops=1)
+                                Index Cond: (author_id = aid.aid)
+                                Buffers: shared hit=2 read=2
+              ->  Index Scan using authors_pkey on authors au  (cost=0.42..2.64 rows=1 width=28) (actual time=0.003..0.003 rows=1 loops=21)
+                    Index Cond: (id = ar.author_id)
+                    Buffers: shared hit=84
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.143 ms
+Execution Time: 0.639 ms

@@ -1,0 +1,240 @@
+basePath: /
+consumes:
+- application/json
+definitions:
+  github_com_gadzz_kumparan-tugas2_internal_dto.CreateArticleInput:
+    properties:
+      author_id:
+        type: string
+      author_name:
+        type: string
+      body:
+        type: string
+      title:
+        type: string
+    type: object
+  github_com_gadzz_kumparan-tugas2_internal_dto.UpdateArticleInput:
+    properties:
+      body:
+        type: string
+      title:
+        type: string
+    type: object
+  github_com_gadzz_kumparan-tugas2_internal_model.Article:
+    properties:
+      author_id:
+        type: string
+      author_name:
+        type: string
+      body:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      title:
+        type: string
+    type: object
+  github_com_gadzz_kumparan-tugas2_internal_model.ListResponse:
+    properties:
+      has_more:
+        type: boolean
+      items:
+        items:
+          $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_model.Article'
+        type: array
+      next_cursor:
+        type: string
+    type: object
+info:
+  contact: {}
+  description: Article API backed by Postgres (source of truth), OpenSearch (full-text
+    search), and Redis (short-lived cache). Pagination is keyset-based via opaque
+    cursors.
+  title: Kumparan Article API
+  version: "1.0"
+paths:
+  /articles:
+    get:
+      description: 'Returns a newest-first page of articles. When query is set the
+        request is served from OpenSearch (full-text search); otherwise it is served
+        from Postgres. Pagination is keyset-based: pass the next_cursor from the previous
+        response as cursor.'
+      parameters:
+      - description: Page size (default 20, capped at 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Full-text search term (routes to OpenSearch)
+        in: query
+        name: query
+        type: string
+      - description: Author name filter
+        in: query
+        name: author
+        type: string
+      - description: Author ID filter
+        in: query
+        name: author_id
+        type: string
+      - description: Opaque pagination cursor (next_cursor from a previous response)
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_model.ListResponse'
+        "400":
+          description: invalid cursor
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: internal error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: List articles
+      tags:
+      - articles
+    post:
+      consumes:
+      - application/json
+      description: Creates a new article, persists it, and enqueues an outbox event
+        for search indexing. Returns the stored article with a generated ULID and
+        server-side timestamp.
+      parameters:
+      - description: Article payload
+        in: body
+        name: article
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_dto.CreateArticleInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          headers:
+            Location:
+              description: Relative path to the created article
+              type: string
+          schema:
+            $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_model.Article'
+        "400":
+          description: invalid json or invalid input
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: internal error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Create an article
+      tags:
+      - articles
+  /articles/{id}:
+    get:
+      description: Returns a single article by ID.
+      parameters:
+      - description: Article ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_model.Article'
+        "404":
+          description: not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: internal error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get an article
+      tags:
+      - articles
+    put:
+      consumes:
+      - application/json
+      description: Replaces the title and body of an existing article and enqueues
+        an outbox event for search indexing. Returns the updated article.
+      parameters:
+      - description: Article ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: article
+        required: true
+        schema:
+          $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_dto.UpdateArticleInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_gadzz_kumparan-tugas2_internal_model.Article'
+        "400":
+          description: invalid json or invalid input
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: internal error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Update an article
+      tags:
+      - articles
+  /healthz:
+    get:
+      description: Liveness probe. Returns ok when the HTTP server is up.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: status ok
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - system
+produces:
+- application/json
+schemes:
+- http
+swagger: "2.0"
